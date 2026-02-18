@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Roblox Signals Explorer</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+<style>
+:root {
+  --bg: #0b0e14;
+  --panel: #121826;
+  --accent: #7aa2ff;
+  --accent2: #5eead4;
+  --accent3: #ffab00;
+  --text: #e6e9ef;
+  --muted: #9aa4bf;
+  --danger: #ff6b6b;
+  --border: rgba(255,255,255,.08);
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: Inter, system-ui, sans-serif;
+  background: radial-gradient(1200px 600px at 20% -10%, #1a2140, transparent),
+              radial-gradient(800px 500px at 80% 10%, #102a43, transparent),
+              var(--bg);
+  color: var(--text);
+}
+
+header {
+  padding: 2.5rem 1rem 2rem;
+  text-align: center;
+}
+
+header h1 {
+  margin: 0;
+  font-size: 2.4rem;
+  letter-spacing: -0.02em;
+}
+
+header p {
+  margin-top: .6rem;
+  color: var(--muted);
+}
+
+main {
+  max-width: 1200px;
+  margin: auto;
+  padding: 1rem;
+}
+
+.controls {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1.5rem;
+}
+
+input, select {
+  flex: 1;
+  padding: .75rem 1rem;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 1rem;
+}
+
+input::placeholder { color: var(--muted); }
+
+.class-card {
+  background: linear-gradient(180deg, rgba(255,255,255,.04), transparent),
+              var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  margin-bottom: 1.2rem;
+  overflow: hidden;
+}
+
+.class-header {
+  padding: 1rem 1.2rem;
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.class-header:hover {
+  background: rgba(255,255,255,.03);
+}
+
+.class-name {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.class-meta {
+  color: var(--muted);
+  font-size: .85rem;
+}
+
+.members {
+  display: none;
+  padding: 1rem 1.2rem 1.4rem;
+}
+
+.member {
+  border-left: 3px solid var(--accent);
+  padding-left: 1rem;
+  margin-top: 1rem;
+}
+
+.member.event { border-color: var(--accent2); }
+.member.function { border-color: var(--accent); }
+.member.security { border-color: var(--accent3); }
+
+.member h4 {
+  margin: 0 0 .3rem 0;
+  font-size: 1.05rem;
+}
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+  margin: .4rem 0 .6rem;
+}
+
+.badge {
+  padding: .2rem .55rem;
+  font-size: .7rem;
+  border-radius: 999px;
+  background: rgba(255,255,255,.08);
+  color: var(--muted);
+}
+
+.badge.hidden { background: rgba(255,0,0,.15); color: var(--danger); }
+.badge.event { background: rgba(94,234,212,.15); color: var(--accent2); }
+.badge.signal { background: rgba(122,162,255,.15); color: var(--accent); }
+.badge.security { background: rgba(255,171,0,.15); color: var(--accent3); }
+
+pre {
+  background: #0f1422;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: .8rem;
+  font-size: .8rem;
+  overflow-x: auto;
+  margin: .4rem 0 0;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+  <h1>Roblox Signals Explorer</h1>
+  <p>Every Event & RBXScriptSignal — extracted directly from the live API dump</p>
+</header>
+
+<main>
+  <div class="controls">
+    <input id="search" placeholder="Search class or signal name…" />
+    <select id="mode">
+      <option value="signals">Signals & Events</option>
+      <option value="security">Security (RobloxScriptSecurity)</option>
+    </select>
+  </div>
+
+  <div id="content">Loading API dump…</div>
+</main>
+
+<script>
+const API_URL =
+  "https://raw.githubusercontent.com/MaximumADHD/Roblox-Client-Tracker/refs/heads/roblox/Full-API-Dump.json";
+
+const content = document.getElementById("content");
+const search = document.getElementById("search");
+const modeSelect = document.getElementById("mode");
+
+let signalIndex = [];
+
+fetch(API_URL)
+  .then(r => r.json())
+  .then(data => {
+    signalIndex = [];
+
+    for (const cls of data.Classes) {
+      for (const m of (cls.Members || [])) {
+        const isEvent = m.MemberType === "Event";
+        const isSignalFn =
+          m.ReturnType && m.ReturnType.Name === "RBXScriptSignal";
+
+        if (!isEvent && !isSignalFn) continue;
+
+        signalIndex.push({
+          className: cls.Name,
+          superclass: cls.Superclass,
+          memoryCategory: cls.MemoryCategory,
+          classTags: cls.Tags || [],
+          member: m
+        });
+      }
+    }
+
+    render();
+  });
+
+function render() {
+  const q = search.value.toLowerCase();
+  const mode = modeSelect.value;
+  content.innerHTML = "";
+
+  const grouped = {};
+
+  for (const s of signalIndex) {
+    const isEvent = s.member.MemberType === "Event";
+    const isSignalFn = s.member.ReturnType?.Name === "RBXScriptSignal";
+
+    // Filter by mode
+    if (mode === "signals") {
+      if (!isEvent && !isSignalFn) continue;
+    } else if (mode === "security") {
+      if (!isSignalFn) continue;
+      // Inject Security property
+      s.member.Security = "RobloxScriptSecurity";
+    }
+
+    if (
+      !s.className.toLowerCase().includes(q) &&
+      !s.member.Name.toLowerCase().includes(q)
+    ) continue;
+
+    grouped[s.className] ??= {
+      className: s.className,
+      superclass: s.superclass,
+      memoryCategory: s.memoryCategory,
+      classTags: s.classTags,
+      signals: []
+    };
+
+    grouped[s.className].signals.push(s.member);
+  }
+
+  Object.values(grouped).forEach(cls => {
+    const card = document.createElement("div");
+    card.className = "class-card";
+
+    const header = document.createElement("div");
+    header.className = "class-header";
+    header.innerHTML = `
+      <div>
+        <div class="class-name">${cls.className}</div>
+        <div class="class-meta">
+          Superclass: ${cls.superclass}
+          • Memory: ${cls.memoryCategory}
+          • ${cls.signals.length} item(s)
+        </div>
+        <div class="badges">
+          ${(cls.classTags || []).map(t =>
+            `<span class="badge">${t}</span>`
+          ).join("")}
+        </div>
+      </div>
+      <div>▼</div>
+    `;
+
+    const members = document.createElement("div");
+    members.className = "members";
+
+    cls.signals.forEach(sig => {
+      const badges = [];
+
+      if (sig.MemberType === "Event") badges.push('<span class="badge event">Event</span>');
+      else if (sig.ReturnType?.Name === "RBXScriptSignal") badges.push('<span class="badge signal">RBXScriptSignal</span>');
+      if (sig.Security) badges.push('<span class="badge security">Security</span>');
+
+      (sig.Tags || []).forEach(t => {
+        if (t === "Hidden") badges.push('<span class="badge hidden">Hidden</span>');
+        else badges.push(`<span class="badge">${typeof t === "string" ? t : "Tag"}</span>`);
+      });
+
+      const div = document.createElement("div");
+      div.className = `member ${sig.MemberType === "Event" ? "event" : (sig.Security ? "security" : "function")}`;
+      div.innerHTML = `
+        <h4>${sig.Name}</h4>
+        <div class="badges">${badges.join("")}</div>
+        <pre>${JSON.stringify(sig, null, 2)}</pre>
+      `;
+
+      members.appendChild(div);
+    });
+
+    header.onclick = () => {
+      members.style.display = members.style.display === "block" ? "none" : "block";
+    };
+
+    card.appendChild(header);
+    card.appendChild(members);
+    content.appendChild(card);
+  });
+}
+
+search.addEventListener("input", render);
+modeSelect.addEventListener("change", render);
+</script>
+
+</body>
+  </html>
